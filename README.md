@@ -1,6 +1,6 @@
 # 一方财务工作台
 
-[打开公开演示](https://626274432-netizen.github.io/)
+[打开公开演示](https://626274432-netizen.github.io/yifang-finance/)
 
 公开页面使用虚构业务资料。可以切换四个岗位、两个演练单位和十四个业务页面。GitHub Pages 发布 `docs/` 中的 HTML、CSS 和 JavaScript。
 
