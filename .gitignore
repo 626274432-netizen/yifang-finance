@@ -1,0 +1,17 @@
+# Local application data and credentials
+.DS_Store
+__pycache__/
+*.py[cod]
+private/
+checkpoints/
+collab-data/
+offline-data/
+evidence/
+*.sqlite*
+*.db
+*.log
+.env
+.env.*
+*.pem
+*.key
+bin/ocr

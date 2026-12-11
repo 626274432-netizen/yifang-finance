@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>批量收件 · 一方财务</title><link rel="stylesheet" href="/assets/intake.css"><script defer src="/assets/picker.js"></script><script defer src="/assets/intake.js"></script></head>
+<body><header><div><span class="mark">方</span><strong>一方财务</strong><span class="location">资料交接</span></div><span id="employee">载入中</span></header>
+<main><div class="heading"><div><a id="home" hidden href="/suite/suite.html#docs">返回隔离工作台</a><h1>批量收件</h1><p>先选择服务群和资料月份。多家单位共用的群，逐份确认归属后归档。</p></div></div>
+<section class="collect"><h2>接收资料</h2><div class="pick"><label>服务群<select id="room"><option value="">选择服务群</option></select></label><label>资料所属月份<input type="month" id="month" required></label></div>
+<div class="actions"><button id="wecom" class="primary" disabled>从企微会话批量选件</button><button id="local" disabled>从本机批量上传</button><button id="samples" hidden>导入本群演练样例</button><input type="file" id="files" multiple hidden></div>
+<p id="hint" class="muted"></p><p id="notice" role="status" aria-live="polite"></p><div id="failures"></div></section>
+<section class="ledger"><div class="ledger-head"><h2>收件台账</h2><button id="refresh">刷新</button></div><div id="tabs" class="tabs" aria-label="资料状态"></div><div id="records"></div></section></main>
+<dialog id="detail"><button class="close" id="close">关闭</button><div id="details"></div></dialog>
+</body></html>
