@@ -54,14 +54,14 @@ class Handler(BaseHTTPRequestHandler):
     def data(self,value,status=200):
         self.reply(status,json.dumps(value,ensure_ascii=False).encode())
     def cookie(self,name,value,maxage):
-        if self.server.group_test:name='yf_testgroup_'+name
+        if self.server.group_test:name='yf_testgroup_'+str(self.server.server_port)+'_'+name
         return '%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d%s'%(name,value,maxage,'; Secure' if self.server.live else '')
     def sealed(self,value,seconds):
         payload=base64.urlsafe_b64encode(json.dumps([value,int(time.time())+seconds]).encode()).decode()
         tag=hmac.new(self.server.key,payload.encode(),hashlib.sha256).hexdigest()
         return payload+'.'+tag
     def identity(self,name):
-        if self.server.group_test:name='yf_testgroup_'+name
+        if self.server.group_test:name='yf_testgroup_'+str(self.server.server_port)+'_'+name
         jar=cookies.SimpleCookie()
         try:
             jar.load(self.headers.get('Cookie',''))
@@ -101,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
         self.check_host()
         q=urlsplit(self.path); path=q.path; s=self.server
         if path=='/':return self.redirect('/intake')
-        if path=='/api/health':return self.data({'module':'yifang-staff-collab-v1','demo':not s.live,'localGroupTest':s.group_test})
+        if path=='/api/health':return self.data({'module':'yifang-staff-collab-v1','demo':not s.live,'localGroupTest':s.group_test,'manualEnabled':True,'customerTrial':s.customer_trial})
         if path=='/login' and not s.live:return self.static(ROOT/'assets'/'login.html')
         if s.live and path=='/auth/return':
             params=parse_qs(q.query)
@@ -121,9 +121,9 @@ class Handler(BaseHTTPRequestHandler):
             if not s.live and self.identity('yf_collab_employee') not in s.cfg['staff']:return self.redirect('/login')
             if q.query:return self.redirect('/intake')
             return self.static(ROOT/'assets'/'intake.html')
-        if path in ['/assets/intake.js','/assets/intake.css','/assets/picker.js','/assets/nav.js','/assets/navigation.css','/assets/invoices.js','/assets/repairs.js','/assets/monthly-report.js','/assets/service.js','/assets/fee-standard.js','/assets/collab.js','/assets/login.js','/assets/operations.js','/assets/riskdesk.js','/assets/specialty.js','/assets/seals.js']:
+        if path in ['/assets/manual.js','/assets/manual.css','/assets/intake.js','/assets/intake.css','/assets/picker.js','/assets/nav.js','/assets/navigation.css','/assets/invoices.js','/assets/repairs.js','/assets/monthly-report.js','/assets/service.js','/assets/fee-standard.js','/assets/collab.js','/assets/login.js','/assets/operations.js','/assets/riskdesk.js','/assets/specialty.js','/assets/seals.js']:
             return self.static(ROOT/'assets'/Path(path).name)
-        if not s.live and path.startswith('/suite/') and path=='/suite/'+Path(path).name and Path(path).suffix in MIME:
+        if not s.live and not s.customer_trial and path.startswith('/suite/') and path=='/suite/'+Path(path).name and Path(path).suffix in MIME:
             if self.identity('yf_collab_employee') not in s.cfg['staff']:return self.redirect('/login')
             return self.static(ROOT/'suite'/Path(path).name)
         user=self.actor()
@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             person=s.cfg['staff'][user]
             groups={k:{'name':s.cfg['groups'][k]['name'],'units':visible_units(s.cfg,user,k),'multi':len(s.cfg['groups'][k]['units'])>1} for k in person['groups']}
             ids={i for g in groups.values() for i in g['units']}
-            return self.data({'module':'yifang-staff-collab-v1','role':person.get('role','员工'),'canApprove':bool(person.get('canApprove')),'canUpload':bool(person.get('canUpload')),'canSupervise':bool(person.get('canSupervise')),'reviewers':{k:{'name':v['name'],'supervisor':bool(v.get('canSupervise')),'groups':{g:[u for u in visible_units(s.cfg,k,g) if u in groups[g]['units']] for g in groups if g in v['groups']}} for k,v in s.cfg['staff'].items() if v.get('canReview') and ids.intersection(s.store.permitted_units(k))},'owners':{k:v['name'] for k,v in s.cfg['staff'].items() if v.get('canUpload') and ids.intersection(s.store.permitted_units(k))},'employee':user,'name':person['name'],'canReview':person.get('canReview') is True,'demo':not s.live,'testSamples':GROUP_SAMPLES if s.group_test else None,'groups':groups,'units':{i:s.cfg['units'][i]['name'] for i in ids},'corpId':s.cfg.get('corpId'),'agentId':s.cfg.get('agentId'),'sdk':SDK_URL if s.live else None})
+            return self.data({'module':'yifang-staff-collab-v1','manualEnabled':True,'customerTrial':s.customer_trial,'role':person.get('role','员工'),'canApprove':bool(person.get('canApprove')),'canUpload':bool(person.get('canUpload')),'canSupervise':bool(person.get('canSupervise')),'reviewers':{k:{'name':v['name'],'supervisor':bool(v.get('canSupervise')),'groups':{g:[u for u in visible_units(s.cfg,k,g) if u in groups[g]['units']] for g in groups if g in v['groups']}} for k,v in s.cfg['staff'].items() if v.get('canReview') and ids.intersection(s.store.permitted_units(k))},'owners':{k:v['name'] for k,v in s.cfg['staff'].items() if v.get('canUpload') and ids.intersection(s.store.permitted_units(k))},'employee':user,'name':person['name'],'canReview':person.get('canReview') is True,'demo':not s.live,'testSamples':GROUP_SAMPLES if s.group_test else None,'groups':groups,'units':{i:s.cfg['units'][i]['name'] for i in ids},'corpId':s.cfg.get('corpId'),'agentId':s.cfg.get('agentId'),'sdk':SDK_URL if s.live else None})
         if path=='/api/tasks':return self.data(employee_tasks(s,user))
         if path=='/api/changes':return self.data(s.changes.list(user))
         if path=='/api/month-basis':
@@ -178,6 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             name,raw=s.fees.ops.original(user,int(path.rsplit('/',1)[1]),path.startswith('/api/contract-draft/'))
             return self.reply(200,raw,'application/octet-stream',{'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe='')})
         if path=='/api/invoices':return self.data(s.invoices.list(user))
+        if path=='/api/manual-intake':return self.data(s.store.manual.list(user))
         if path=='/api/documents':return self.data(s.store.list(user))
         parts=path.split('/')
         if len(parts) in (4,5) and parts[1:3]==['api','documents']:
@@ -225,9 +226,13 @@ class Handler(BaseHTTPRequestHandler):
             limit=8192
             if self.path in ('/api/special-job','/api/monthly-reports','/api/report-preview'):
                 limit=262144
-            elif self.path=='/api/control-entry':
+            elif self.path in ('/api/control-entry','/api/manual-intake','/api/contract-manual-draft','/api/contract-manual-sign'):
                 limit=32768
             p=json.loads(self.payload(limit))
+            require(isinstance(p,dict),'请提交表单对象')
+            if self.path=='/api/manual-intake':return self.data(s.store.manual.save(user,p))
+            if self.path=='/api/contract-manual-draft':return self.data(s.fees.create(user,p))
+            if self.path=='/api/contract-manual-sign':return self.data(s.fees.ops.sign(user,p,None))
             if self.path=='/api/policy-step':return self.data(s.policy.update(user,p))
             if self.path=='/api/special-job':return self.data(s.special.save(user,p))
             if self.path=='/api/seals':return self.data(s.seals.save(user,p))
@@ -267,10 +272,13 @@ def main():
     mode=ap.add_mutually_exclusive_group()
     mode.add_argument('--live-config',type=Path)
     mode.add_argument('--local-group-test',action='store_true')
+    mode.add_argument('--customer-trial',action='store_true',help='隔离的空白试用台账，仅接收内置演练原件')
+    ap.add_argument('--open-browser',action='store_true')
     opt=ap.parse_args()
     os.umask(0o077)
     s=ThreadingHTTPServer(('127.0.0.1',opt.port),Handler)
-    s.group_test=opt.local_group_test
+    s.customer_trial=opt.customer_trial
+    s.group_test=opt.local_group_test or opt.customer_trial
     s.live=opt.live_config is not None
     s.cfg=json.loads(opt.live_config.read_text()) if s.live else DEMO
     if s.group_test:
@@ -295,7 +303,7 @@ def main():
             elif role in ('主管','主管会计'):
                 person.update(role='主管会计',canReview=True,canSupervise=True)
     s.key=secrets.token_bytes(32)
-    data=(opt.data_dir or ROOT/'collab-data')/('local-test-group' if s.group_test else 'employee' if s.live else 'sandbox')
+    data=(opt.data_dir or ROOT/'collab-data')/('customer-trial' if s.customer_trial else 'local-test-group' if s.group_test else 'employee' if s.live else 'sandbox')
     s.store=Store(data,s.cfg,ROOT/'bin'/'ocr',seed_demo=s.group_test)
     s.invoices=InvoiceJobs(s.store)
     s.monthly=MonthlyService(s.store)
@@ -320,6 +328,10 @@ def main():
                 print('本机定时检查暂未完成，将在下一轮重试：'+type(error).__name__,flush=True)
             stop.wait(60)
     Thread(target=collection_clock,daemon=True).start()
+    if opt.open_browser and not s.live:
+        import webbrowser
+        print('试用期间请保留本窗口，按 Control-C 停止服务。',flush=True)
+        Thread(target=webbrowser.open,args=(s.origin+'/intake',),daemon=True).start()
     try:s.serve_forever()
     finally:stop.set()
 

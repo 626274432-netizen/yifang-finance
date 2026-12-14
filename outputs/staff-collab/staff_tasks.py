@@ -5,6 +5,20 @@ def employee_tasks(server, who):
     tasks=[]
     def add(kind,key,label,unit='',period='',**extra):
         tasks.append(dict(kind=kind,key=key,label=label,unit=unit,period=period,**extra))
+    notes=store.manual.list(who)
+    linked={m['doc'] for m in notes if m['doc']}
+    archived={(d['room'],d['unit'],d['period'],d['itemLabel']) for d in store.list(who)
+              if d['status']=='已归档' and d['itemLabel'] and d['id'] not in linked} if notes else set()
+    for m in notes:
+        review=staff.get('canReview') and m['actor']!=who
+        if m['status']=='待确认' and review:
+            add('manual',m['id'],'确认手填资料 · '+m['name'],period=m['period'],room=m['room'])
+        if m['status']=='待补原件':
+            ready=m['item'] and (m['room'],m['unit'],m['period'],m['itemLabel']) in archived
+            if ready and review:
+                add('manual',m['id'],'关联已归档原件 · '+m['name'],m['unit'],m['period'],room=m['room'])
+            elif not ready and m['actor']==who and staff.get('canUpload'):
+                add('manual',m['id'],'补交原件 · '+m['name'],m['unit'],m['period'],room=m['room'])
     from contextlib import closing
     with closing(store.connect()) as db:
         for seal in db.execute('SELECT id,unit,name,code FROM seal_asset WHERE pending=?',(who,)):
@@ -66,7 +80,7 @@ def employee_tasks(server, who):
                 add('collect',r['id'],'收票跟进 · '+r['label'],r['unit'],r['period'])
         for c in server.fees.ledger(who)['contracts']:
             state=c['flow']['status']
-            if (state=='待总经理审批' and staff.get('canApprove')) or (state=='待签署' and staff.get('role')=='主管会计') or (state=='已退回' and who==c['actor']):
+            if (state=='待总经理审批' and staff.get('canApprove')) or (state in ('待签署','待补签署原件') and staff.get('role')=='主管会计') or (state in ('已退回','待补拟签稿') and who==c['actor']):
                 add('contract',c['id'],state+' · '+c['code'],c['unit'])
             for b in c['bills']:
                 if staff.get('canSupervise') and (b['upcoming'] or b['overdue']) and not any(

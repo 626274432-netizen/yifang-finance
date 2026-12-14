@@ -134,6 +134,8 @@ class Store:
                         [(unit,period,label,kind,'lin') for unit,label,kind in [
                           ('a','销售发票','发票'),('a','基本户对账单','对账单'),('a','采购合同','合同'),
                           ('b','服务合同','合同'),('b','银行回单','银行回单')]])
+        from manual_receipts import ManualIntake
+        self.manual=ManualIntake(self)
     def connect(self):
         db=sqlite3.connect(self.path,timeout=15)
         db.row_factory=sqlite3.Row
@@ -229,6 +231,8 @@ class Store:
     def event(self,db,id,actor,action):
         db.execute('INSERT INTO events VALUES(?,?,?,?)',(id,now(),actor,action))
     def archive(self,db,r,unit,actor,automatic):
+        if r['unit'] and r['unit']!=unit:
+            self.manual.detach(db,r['id'],actor)
         prior=db.execute("SELECT id FROM documents WHERE hash=? AND period=? AND unit=? AND status='已归档'",(r['hash'],r['period'],unit)).fetchone()
         status='重复交接' if prior else '已归档'
         db.execute('UPDATE documents SET unit=?,status=?,origin=?,confirmed_by=?,confirmed_at=? WHERE id=?',
@@ -239,17 +243,20 @@ class Store:
         with closing(self.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             row=self.row(db,id,employee)
-            require(row['status']=='已归档','仅已归档的原件可以核对应交项目')
-            target=db.execute('SELECT label FROM requirements WHERE id=? AND unit=? AND period=?',
-                              (item,row['unit'],row['period'])).fetchone()
-            require(target,'应交项目与单位或月份不符')
-            saved=db.execute('SELECT item FROM coverage WHERE doc=?',(id,)).fetchone()
-            if saved:
-                require(saved[0]==item,'此文件已核对其他应交项目，请刷新')
-            else:
-                db.execute('INSERT INTO coverage(doc,item) VALUES(?,?)',(id,item))
-                self.event(db,id,employee,'核对月度应交项目 · '+target[0])
+            self.match_archived(db,employee,row,item)
             return {'ok':True}
+    def match_archived(self,db,employee,row,item):
+        """Bind a real archived document to an item in the caller's transaction."""
+        require(row['status']=='已归档','仅已归档的原件可以核对应交项目')
+        target=db.execute('SELECT label FROM requirements WHERE id=? AND unit=? AND period=?',
+                          (item,row['unit'],row['period'])).fetchone()
+        require(target,'应交项目与单位或月份不符')
+        saved=db.execute('SELECT item FROM coverage WHERE doc=?',(row['id'],)).fetchone()
+        if saved:
+            require(saved[0]==item,'此文件已核对其他应交项目，请刷新')
+        else:
+            db.execute('INSERT INTO coverage(doc,item) VALUES(?,?)',(row['id'],item))
+            self.event(db,row['id'],employee,'核对月度应交项目 · '+target[0])
     def receive(self,employee,meta,raw):
         if not self.cfg['staff'][employee].get('canUpload'):raise PermissionError('仅收件岗位可提交资料')
         group,period,name,request_id,source=[meta.get(k) for k in ('room','period','name','requestId','source')]

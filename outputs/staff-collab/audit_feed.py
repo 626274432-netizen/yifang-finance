@@ -8,6 +8,7 @@ from intake_store import require, visible_units
 SOURCES = {
     '印鉴': "SELECT s.unit,NULL,e.at,e.actor,s.name||' · '||s.code,e.action,e.id FROM seal_event e JOIN seal_asset s ON s.id=e.seal",
     '财务成果月报': "SELECT r.unit,NULL,e.at,e.actor,r.period||' · 月报 V'||r.edition,e.action,e.id FROM report_event e JOIN monthly_report r ON r.id=e.report",
+    '手动收件': "SELECT m.unit,m.room,e.at,e.actor,m.name,e.action,e.rowid FROM manual_event e JOIN manual_intake m ON e.record=m.id WHERE m.unit IS NOT NULL",
     '资料交接': "SELECT d.unit,d.room,e.at,e.actor,d.name,e.action,e.rowid FROM events e JOIN documents d ON e.doc=d.id WHERE d.unit IS NOT NULL",
     '受托开票': "SELECT j.unit,j.room,e.at,e.actor,j.buyer,e.action,e.rowid FROM invoice_events e JOIN invoice_jobs j ON j.id=e.job",
     '申报与交付': "SELECT unit,NULL,at,actor,period,action,rowid FROM service_month_event",

@@ -181,15 +181,19 @@ class Operations:
         self.unit(who,c['unit'])
         return c
 
+    def check_contract_version(self, db, p):
+        last=db.execute("SELECT max(id) FROM operation_event WHERE category='合同' AND target=?",(p['contract'],)).fetchone()[0]
+        require(last is not None and p.get('version')==last,'合同版本已变化，请刷新后重新核对原件及计费条款')
+
     def decide_contract(self, who, p):
         with closing(self.store.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             r=self.contract_record(db,who,p['contract'])
             action=p['action']
             self.manager(who)
-            last=db.execute("SELECT max(id) FROM operation_event WHERE category='合同' AND target=?",(p['contract'],)).fetchone()[0]
-            require(p.get('version')==last,'合同版本已变化，请重新核对拟签文件及计费条款')
+            self.check_contract_version(db,p)
             require(r['status']=='待总经理审批' and who!=r['actor'] and action in ('通过','退回'),'该合同不符合独立审批条件')
+            require(db.execute('SELECT 1 FROM contract_draft_file WHERE contract=?',(p['contract'],)).fetchone(),'尚未补齐拟签合同 PDF')
             status='待签署' if action=='通过' else '已退回'
             db.execute('UPDATE contract_flow SET status=? WHERE contract=?',(status,p['contract']))
             self.event(db,'合同',p['contract'],who,action,field(p,'proof','审批或修改说明'))
@@ -199,20 +203,30 @@ class Operations:
         require(self.store.cfg['staff'][who].get('role')=='主管会计','由主管会计归档签署原件')
         method=p['method']
         require(method in ('纸质签署','电子签署'),'请选择一种签署方式')
-        name=field(p,'filename','文件名',180)
-        require(Path(name).name==name and Path(name).suffix.lower() in ('.pdf','.jpg','.jpeg','.png'),'请上传签署版 PDF 或扫描图片')
-        require(raw.startswith((b'%PDF-',b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n')),'文件内容不是 PDF 或扫描图片')
         signed=iso_day(p,'signed')
         require(signed<=datetime.now(CHINA).date().isoformat(),'签署日期不能晚于今天')
         ref=field(p,'ref','签署记录或纸质原件存放处')
-        digest=hashlib.sha256(raw).hexdigest()
+        if raw is not None:
+            name=field(p,'filename','文件名',180)
+            require(Path(name).name==name and Path(name).suffix.lower() in ('.pdf','.jpg','.jpeg','.png'),'请上传签署版 PDF 或扫描图片')
+            require(raw.startswith((b'%PDF-',b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n')),'文件内容不是 PDF 或扫描图片')
+            digest=hashlib.sha256(raw).hexdigest()
         with closing(self.store.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             r=self.contract_record(db,who,p['contract'])
+            if raw is None:
+                require(r['status']=='待签署','请在审批通过后登记签署信息，已有记录请直接补传原件')
+                self.check_contract_version(db,p)
+                db.execute("UPDATE contract_flow SET status='待补签署原件',method=?,signed=?,ref=? WHERE contract=?",
+                           (method,signed,ref,p['contract']))
+                self.event(db,'合同',p['contract'],who,'手动登记签署信息',method+' · '+signed+' · '+ref+' · 待补签署原件')
+                return {'ok':True}
             if r['status']=='已签归档':
                 require((r['digest'],r['method'],r['signed'],r['ref'])==(digest,method,signed,ref),'此合同已有归档原件')
                 return {'ok':True}
-            require(r['status']=='待签署','总经理通过后方可签署归档')
+            require(r['status'] in ('待签署','待补签署原件'),'总经理通过后方可签署归档')
+            if r['status']=='待补签署原件':
+                self.check_contract_version(db,p)
             db.execute('INSERT OR IGNORE INTO originals(hash,bytes) VALUES(?,?)',(digest,raw))
             db.execute("UPDATE contract_flow SET status='已签归档',method=?,signed=?,filename=?,digest=?,ref=? WHERE contract=?",
                        (method,signed,name,digest,ref,p['contract']))

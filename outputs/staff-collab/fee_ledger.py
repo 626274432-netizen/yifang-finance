@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from contextlib import closing
@@ -69,13 +70,18 @@ class FeeLedger:
     def create(self,who,p,raw=None):
         self.check_role(who,'canReview','canUpload')
         scope=field(p,'scope','服务内容、双方责任与签约依据')
-        import hashlib
-        name=field(p,'filename','拟签文件名称',180)
-        require(raw and raw.startswith(b'%PDF-') and name.lower().endswith('.pdf'),'请附上拟签合同 PDF 供总经理审核')
-        digest=hashlib.sha256(raw).hexdigest()
+        manual=raw is None
+        if manual:
+            location=field(p,'draftLocation','拟签稿来源或存放线索')
+            status='待补拟签稿'
+        else:
+            name=field(p,'filename','拟签文件名称',180)
+            require(raw.startswith(b'%PDF-') and name.lower().endswith('.pdf'),'请附上拟签合同 PDF 供总经理审核')
+            digest=hashlib.sha256(raw).hexdigest()
+            status='待总经理审批'
         unit=p['unit']
         require(unit in self.store.permitted_units(who),'无权办理该单位')
-        code=field(p,'code','已签合同编号',80)
+        code=field(p,'code','合同编号',80)
         start=iso_day(p,'start')
         template,mode=p['template'],p['mode']
         require(template in ('固定计费','标准计费') and mode in ('按月后付','预存抵扣','包期预付'),'合同口径无效')
@@ -96,24 +102,35 @@ class FeeLedger:
             if p.get('contract'):
                 key=p['contract']
                 r=self.ops.contract_record(db,who,key)
-                require(r['status']=='已退回' and who==r['actor'] and unit==r['unit'],'仅拟定人可修订本单位的退回合同')
+                require(r['status'] in ('已退回','待补拟签稿') and who==r['actor'] and unit==r['unit'],'仅拟定人可修订退回合同或补传本单位拟签稿')
                 require(self.contract(db,who,key)['code']==code,'修订须沿用原合同编号')
-                proof=field(p,'proof','修订说明')
+                if r['status']=='待补拟签稿':
+                    require(not manual,'请补传拟签合同 PDF 后提交审批')
+                    self.ops.check_contract_version(db,p)
+                    action,proof='补传拟签稿并提交',scope
+                else:
+                    action='手动登记修订' if manual else '修订并重提'
+                    proof=field(p,'proof','修订说明')
                 db.execute('''UPDATE service_contract SET signed_from=?,template=?,category=?,zero_fee=?,active_fee=?,
                     discount=?,mode=?,forecast=?,expiry=?,lead_days=? WHERE id=?''',(*fields,key))
-                db.execute("UPDATE contract_flow SET status='待总经理审批',scope=? WHERE contract=?",(scope,key))
-                action='修订并重提'
+                db.execute("UPDATE contract_flow SET status=?,scope=? WHERE contract=?",(status,scope,key))
             else:
                 require(not db.execute('SELECT 1 FROM service_contract WHERE unit=? AND code=?',(unit,code)).fetchone(),'该单位已登记此合同编号')
                 key=db.execute('INSERT INTO service_contract VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                                (unit,code,*fields,who,now())).lastrowid
-                db.execute("INSERT INTO contract_flow(contract,status,scope) VALUES(?,'待总经理审批',?)",(key,scope))
+                db.execute("INSERT INTO contract_flow(contract,status,scope) VALUES(?,?,?)",(key,status,scope))
                 db.execute('INSERT INTO contract_tariff VALUES(?,?)',(key,REVISION))
-                action='拟定并提交'
+                action='手动登记拟签要点' if manual else '拟定并提交'
                 proof=scope
-            db.execute('INSERT OR IGNORE INTO originals VALUES(?,?)',(digest,raw))
-            db.execute('INSERT OR REPLACE INTO contract_draft_file VALUES(?,?,?)',(key,name,digest))
-            self.ops.event(db,'合同',key,who,action,proof+' · '+name+' · SHA256 '+digest)
+            if manual:
+                # A previous, rejected PDF cannot serve as the revised draft.
+                db.execute('DELETE FROM contract_draft_file WHERE contract=?',(key,))
+                proof+=' · 待补拟签稿 · 来源或位置 '+location
+            else:
+                db.execute('INSERT OR IGNORE INTO originals VALUES(?,?)',(digest,raw))
+                db.execute('INSERT OR REPLACE INTO contract_draft_file VALUES(?,?,?)',(key,name,digest))
+                proof+=' · '+name+' · SHA256 '+digest
+            self.ops.event(db,'合同',key,who,action,proof)
         return {'ok':True}
 
     def active(self,db,key):

@@ -84,6 +84,8 @@ $('fieldList').onclick=e=>{
 function canBill(c){return ['已签归档','历史已签合同'].includes(c.flow.status)}
 function contractAction(c){
   const f=c.flow;
+  if(f.status==='待补拟签稿'&&c.actor===ctx.employee)return '补传拟签稿';
+  if(f.status==='待补签署原件'&&ctx.canSupervise&&!ctx.canApprove)return '补传签署原件';
   if(f.status==='待总经理审批'&&ctx.canApprove&&c.actor!==ctx.employee)return '审批合同';
   if(f.status==='待签署'&&ctx.canSupervise&&!ctx.canApprove)return '签署归档';
   if(f.status==='已退回'&&c.actor===ctx.employee)return '修订并重提';
@@ -93,17 +95,28 @@ function contractDetails(c){
   const f=c.flow, action=contractAction(c);
   const header=contractHeader(c)+'<p>'+safe('拟定人 '+c.makerName+' · '+f.status+' · 起算日 '+c.signed_from)+'</p><p>'+
     safe('零申报月费 '+yuan(c.zero_fee)+' · '+(c.template==='固定计费'?'有业务月费 '+yuan(c.active_fee):c.category))+'</p>'+
-    (c.draftName?'<p><a href="/api/contract-draft/'+c.id+'">下载拟签合同 · '+safe(c.draftName)+'</a></p>':'')+(f.scope?'<p>'+safe(f.scope)+'</p>':'')+(f.digest?'<p>'+safe(f.method+' · '+f.signed+' · '+f.ref)+'</p><a href="/api/contract-original/'+c.id+'">下载签署原件 · '+safe(f.filename)+'</a>':'')+operationHistory(f.events);
+    (c.draftName?'<p><a href="/api/contract-draft/'+c.id+'">下载拟签合同 · '+safe(c.draftName)+'</a></p>':'')+
+    (f.scope?'<p>'+safe(f.scope)+'</p>':'')+(f.method?'<p>'+safe(f.method+' · '+f.signed+' · '+f.ref)+'</p>':'')+
+    (f.digest?'<a href="/api/contract-original/'+c.id+'">下载签署原件 · '+safe(f.filename)+'</a>':'')+
+    (f.status==='待补拟签稿'?'<p class="ownership-warning">拟定人补传 PDF 后，合同才会提交总经理审批。</p>':'')+
+    (f.status==='待补签署原件'?'<p class="ownership-warning">仅登记签署信息。主管会计补传签署原件并归档后才能计费。</p>':'')+operationHistory(f.events);
   if(action==='审批合同')return serviceDialog(action,header,serviceSelect('action','审批决定',selectOptions(['通过','退回']))+serviceField('proof','审批意见'),'提交审批决定',p=>post('/api/contract-review',{...p,contract:c.id,version:f.events.at(-1).id}));
-  if(action==='修订并重提')return contractForm(c);
-  if(action==='签署归档')return serviceDialog(action,header,sandboxSample(true)+serviceSelect('method','本份合同签署方式',selectOptions(['纸质签署','电子签署']))+
-    serviceField('signed','实际签署日','date')+serviceField('ref','纸质原件存放处或电子签署流水号')+
-    '<label>正式签署文件（PDF、JPG 或 PNG，最多 20 MB）<input type="file" name="original" accept=".pdf,.png,.jpg,.jpeg" required></label>','保存签署原件',async p=>{
+  if(action==='修订并重提'||action==='补传拟签稿')return contractForm(c);
+  if(action==='签署归档'||action==='补传签署原件'){
+    const form=serviceDialog(action,header,contractMode(true,action==='补传签署原件')+
+      serviceSelect('method','本份合同签署方式',selectOptions(['纸质签署','电子签署']),f.method)+
+      serviceField('signed','实际签署日','date',f.signed||'')+serviceField('ref','纸质原件存放处或电子签署流水号','text',f.ref||'')+
+      '<div data-contract-upload>'+sandboxSample(true)+'<label>正式签署文件（PDF、JPG 或 PNG，最多 20 MB）<input type="file" name="original" accept=".pdf,.png,.jpg,.jpeg" required></label></div>','保存签署原件',async p=>{
+      const info={contract:c.id,version:f.events.at(-1).id,method:p.method,signed:p.signed,ref:p.ref};
+      if(p.attachmentMode==='manual')return post('/api/contract-manual-sign',info);
       const file=p.original;
       if(!file.size||file.size>20*1024*1024)throw Error('请选择 20 MB 以内的签署文件');
-      const meta={contract:c.id,method:p.method,signed:p.signed,ref:p.ref,filename:file.name};
+      const meta={...info,filename:file.name};
       await api('/api/contract-sign',{method:'POST',headers:{'X-Intake':'1','X-File-Meta':encodeURIComponent(JSON.stringify(meta))},body:file});
     });
+    bindContractMode(form,true);
+    return form;
+  }
   serviceDialog('合同档案',header,'','');
 }
 function adjustment(c,b,r){
@@ -185,9 +198,32 @@ function sandboxSample(signed=false){
   const name=signed?'YF-QA-SIGNED.pdf':'YF-QA-DRAFT.pdf';
   return '<p><a download="'+safe(name)+'" href="/api/sample/'+encodeURIComponent(name)+'">下载本机测试群专用虚构样张</a></p>';
 }
-const draftFileField='<label>拟签合同 PDF（最多 20 MB）<input required type="file" name="draftFile" accept=".pdf"></label>';
+function contractMode(signed,supplement){
+  if(!ctx.manualEnabled||supplement)return '';
+  const note=signed?'先留存签署信息，补传原件并归档后才能计费。':'先保存合同要点和拟签稿线索，补传 PDF 后再提交总经理审批。';
+  return '<fieldset class="flow-costs"><legend>'+(signed?'签署原件':'拟签合同')+'</legend>'+
+    '<div class="risk-decisions"><label class="report-choice"><input type="radio" name="attachmentMode" value="file" checked>上传文件</label>'+
+    '<label class="report-choice"><input type="radio" name="attachmentMode" value="manual">手动录入</label></div>'+
+    '<small data-contract-manual hidden>'+note+'</small></fieldset>';
+}
+function bindContractMode(form,signed){
+  const fileButton=form.querySelector('[type=submit]'),fileLabel=fileButton.textContent;
+  for(const radio of form.querySelectorAll('[name=attachmentMode]'))radio.onchange=()=>{
+    const manual=form.elements.attachmentMode.value==='manual';
+    for(const panel of form.querySelectorAll('[data-contract-upload],[data-contract-manual]')){
+      panel.hidden=panel.hasAttribute('data-contract-upload')?manual:!manual;
+      for(const input of panel.querySelectorAll('input'))input.disabled=panel.hidden;
+    }
+    fileButton.textContent=manual?(signed?'保存签署信息，待补原件':'保存要点，待补拟签稿'):fileLabel;
+  };
+}
+function draftFileField(supplement){
+  const manual=ctx.manualEnabled&&!supplement?'<div data-contract-manual hidden><label>拟签稿来源或存放线索<input required disabled name="draftLocation" maxlength="500" placeholder="如：客户经办人提供纸质稿，待扫描"></label></div>':'';
+  return manual+'<div data-contract-upload>'+sandboxSample()+'<label>拟签合同 PDF（最多 20 MB）<input required type="file" name="draftFile" accept=".pdf"></label></div>';
+}
 async function submitDraft(path,data){
-  const {draftFile,...fields}=data;
+  const {draftFile,attachmentMode,...fields}=data;
+  if(attachmentMode==='manual')return post('/api/contract-manual-draft',fields);
   if(!draftFile?.size||draftFile.size>20*1024*1024)throw Error('请选择 20 MB 以内的拟签文件');
   return api(path,{method:'POST',headers:{'X-Intake':'1','X-File-Meta':encodeURIComponent(JSON.stringify({...fields,filename:draftFile.name}))},body:draftFile});
 }

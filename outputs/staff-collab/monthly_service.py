@@ -127,18 +127,25 @@ class MonthlyService:
                 proof += ' · 经办 '+self.store.person(owner)+' / 复核 '+self.store.person(reviewer)+' / '+due
             elif action=='阶段性资料交接':
                 require(r and r['owner']==who and r['stage']=='待交付','请由当月经办人在申报后登记资料交接')
-                doc=self.store.row(db,p.get('reportDoc'),who)
-                require(doc['status']=='已归档' and doc['unit']==unit and doc['period']==period,'请选择本单位当月的归档资料')
+                manual=p.get('reportDoc')=='manual'
+                if manual:
+                    doc={'name':field(p,'materialName','资料名称',500),'id':None}
+                    place=field(p,'materialPlace','原件位置或交接单编号',500)
+                    require(place not in ('无','待补','不详'),'请提供可核对的原件位置或交接单编号')
+                else:
+                    doc=self.store.row(db,p.get('reportDoc'),who)
+                    require(doc['status']=='已归档' and doc['unit']==unit and doc['period']==period,'请选择本单位当月的归档资料')
                 recipient=field(p,'recipient','实际接收人',160)
                 sent=actual_time(p,'sent')
                 evidence=field(p,'evidence','发送凭据或归档位置')
                 require(evidence not in ('已发','已发送','已交付','无','已完成'),'请填写可追溯的消息位置')
                 explanation=field(p,'explanation','本次资料交接范围')
+                if manual:explanation+=' · 手动录入，原件位置或交接单编号 '+place
                 missing=[x[0] for x in db.execute('SELECT label FROM requirements r WHERE unit=? AND period=? AND NOT EXISTS(SELECT 1 FROM coverage WHERE item=r.id)',args)]
                 db.execute("""INSERT INTO service_delivery(unit,period,kind,report,recipient,sent,evidence,report_doc,missing,explanation,actor)
-                            VALUES(?,?,'阶段性交付',?,?,?,?,?,?,?,?)""",(*args,doc['name'],recipient,sent,evidence,doc['id'],json.dumps(missing,ensure_ascii=False),explanation,who))
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(*args,'阶段性交付（手动登记）' if manual else '阶段性交付',doc['name'],recipient,sent,evidence,doc['id'],json.dumps(missing,ensure_ascii=False),explanation,who))
                 db.execute('UPDATE service_month SET version=? WHERE unit=? AND period=?',(version,*args))
-                proof=doc['name']+' → '+recipient+' · '+sent+' · '+evidence
+                proof=doc['name']+' → '+recipient+' · '+sent+' · '+evidence+(' · 手动登记 '+place if manual else '')
             elif action=='登记回访反馈':
                 require(r and who in (r['owner'],r['reviewer']) and r['stage'] in ('已交付','已签收'),'请由当月经办或复核人在发送报告后登记反馈')
                 contact=field(p,'contact','实际反馈人')

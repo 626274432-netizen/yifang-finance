@@ -1,0 +1,28 @@
+#manualDialog {max-width:min(610px,94vw);overflow-wrap:anywhere}
+#manualDialog .file-head h2 {margin:0;font-size:21px}
+#manualDialog .file-head {margin-bottom:12px}
+#manualDialog .item-form, .manual-pair {grid-template-columns:minmax(0,1fr)}
+#manualDialog .item-form label {font-size:14px;font-weight:500;min-width:0}
+#manualDialog :is(input,select,textarea) {background:white;min-width:0;max-width:100%;width:100%;color:var(--ink);font-family:inherit;font-size:15px;font-weight:400}
+#manualDialog textarea {padding:9px 11px;border:1px solid #bccbc1;border-radius:7px;resize:vertical;font:inherit}
+#manualDialog [role=alert] {margin:0;color:#9d351c}
+#manualDialog [role=alert]:empty {display:none}
+#manualDialog .manual-pair {display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+.manual-tip,.manual-description {background:#eff5ec;border-radius:8px;padding:12px 15px;margin:0 0 14px}
+.manual-description p {white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+#manualLedger h2 {margin:0}
+#manualLedger .card {margin-top:12px;padding:12px 0 0;overflow-wrap:anywhere}
+#manualLedger .actions {margin:10px 0 0}
+#manualLedger article:focus {outline-offset:4px}
+.manual-home {overflow-wrap:anywhere;font-size:13px}
+@media(max-width:540px){
+  #manualDialog {padding:16px}
+  #manualDialog .manual-pair {grid-template-columns:minmax(0,1fr);gap:10px}
+  #manualDialog :is(input,select,textarea){font-size:16px}
+}
+
+#manualDialog .item-form button[type=submit]{position:sticky;bottom:-12px;box-shadow:0 -5px 0 5px white}
+#manualDialog .item-form{padding-bottom:2px}
+#manualDialog [role=alert]{scroll-margin-bottom:60px}
+#manualDialog input,#manualDialog textarea{scroll-margin:80px 0}
+#manualLedger .file-head small{font-size:13px}

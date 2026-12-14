@@ -1,0 +1,47 @@
+.workspace .offline-note{padding:9px clamp(16px,3vw,42px);gap:8px}
+.offline-note strong{display:inline-block;margin-right:12px}
+.offline-note>div{display:flex;align-items:center;gap:14px}
+.offline-note :is(#reset,#trialHelp){font-size:13px;background:transparent;min-height:30px;padding:4px 9px;border-color:#97b49c}
+#trialNotice{background:#ebf5df;border-left:3px solid #397956;border-radius:4px;padding:9px 12px;margin:0 0 16px}
+#snapshot .sample-control{border-style:dashed;color:#647269;background:#f6f7f5}
+#snapshot .trial-walk{background:#e3efdd;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:0}
+#snapshot .trial-walk h2{margin:0}
+.trial-walk p{margin:4px 0}
+#snapshot .steps{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+#snapshot .steps a{display:inline-flex;align-items:center;text-decoration:none;padding:7px 12px;background:#fff;border:1px solid #becfc3;border-radius:7px;font-weight:550}
+#snapshot .steps a.current{color:white;background:#195f48;border-color:#195f48}
+#snapshot .trial-example{padding:16px 0;margin-top:20px;border-top:1px solid var(--line)}
+#snapshot .trial-example summary{cursor:pointer;color:#55695e}
+.trial-example h1{font-size:20px!important}
+.trial-record{overflow-wrap:anywhere}
+.trial-record .actions{margin:8px 0}
+#manualDialog .item-form{min-width:0}
+#manualDialog button{overflow-wrap:anywhere}
+.trial-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:14px}
+#pane .trial-list section{margin:0}
+.trial-status{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.trial-status small{display:block}
+.trial-status .label{white-space:nowrap}
+#snapshot .trial-tasks{margin:16px 0}
+.trial-tags small{display:block;margin-top:5px}
+@media(max-width:700px){
+  .workspace .offline-note{display:flex;align-items:start;gap:12px;padding:9px 12px}
+  .offline-note>div{display:grid;gap:0;justify-items:end}
+  .offline-note :is(#reset,#trialHelp){margin:0}
+  .offline-note strong{display:block;margin-right:0}
+  #modeNote{display:block;font-size:12px}
+  .public-source{font-size:12px}
+  #snapshot .steps{gap:6px}
+  #snapshot .steps a{padding:7px 9px;font-size:13px}
+  #snapshot .metrics .metric{padding:11px 9px}
+  .workbar>div{gap:4px}
+  .workbar .role-only{max-width:148px;font-size:13px;padding:6px}
+  .workbar label{white-space:nowrap;font-size:0}
+  .workbar #crumb{line-height:1.25}
+  #snapshot .card .actions button{flex:1 1 auto}
+  #manualDialog select{max-width:100%}
+}
+
+#trialHelp{color:white;background:#195f48!important;border-color:#195f48!important}
+#manualDialog ol{padding-left:1.4rem}#manualDialog li{margin:9px 0}
+@media(max-width:700px){.offline-note>div{gap:4px}.offline-note .public-source{display:none}}

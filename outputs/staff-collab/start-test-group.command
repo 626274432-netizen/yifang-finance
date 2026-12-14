@@ -3,11 +3,15 @@ set -eu
 cd -- "${0:A:h}"
 origin="http://127.0.0.1:18848"
 is_intake() {
-  curl --noproxy '*' --max-time 1 -fsS "$origin/api/health" 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s.get("module")=="yifang-staff-collab-v1" and s.get("demo") is True and s.get("localGroupTest") is True else 1)' 2>/dev/null
+  curl --noproxy '*' --max-time 1 -fsS "$origin/api/health" 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s.get("module")=="yifang-staff-collab-v1" and s.get("demo") is True and s.get("localGroupTest") is True and s.get("manualEnabled") is True and not s.get("customerTrial") else 1)' 2>/dev/null
 }
 if is_intake; then
   open "$origin/intake"
   exit
+fi
+if curl --noproxy '*' --max-time 1 -fsS "$origin/api/health" >/dev/null 2>&1; then
+  echo '原端口正在运行其他版本。将打开独立客户试用库，原台账保持不变。'
+  exec zsh ./start-trial.command
 fi
 if [[ ! -x bin/ocr || "$(uname -m)" != arm64 ]]; then
   mkdir -p bin

@@ -2,6 +2,48 @@
 const $ = id => document.getElementById(id);
 const safe = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const drafts=new Map();
+let manualRows=[],focusManual='';
+async function enableManual(){
+  const css=document.createElement('link');
+  css.rel='stylesheet';css.href='/assets/manual.css';document.head.append(css);
+  await new Promise((ok,fail)=>{
+    const script=document.createElement('script');
+    script.src='/assets/manual.js';script.onload=ok;script.onerror=()=>fail(Error('手动录入界面未加载，请刷新。'));
+    document.head.append(script);
+  });
+  $('manualLedger').hidden=false;
+  $('manualNew').hidden=!ctx.canUpload;
+  $('manualNew').onclick=()=>ManualIntake.create(manualEnv());
+}
+function manualEnv(){
+  return {...ctx,...scope(),unit:selectedUnit(),locked:!!activeRoom,list:manualRows,docs:rows,
+    items:checklistByMonth.get($('month').value)||[],save:saveManual,
+    upload:r=>{
+      $('room').value=r.room;buttons();tab='全部';render();
+      status('补交「'+r.name+'」后，由主办会计核对原件并关联手填记录。');
+      $('collect').scrollIntoView({block:'start'});
+      if(ctx.testSamples)$('wecom').click();else $('local').click();
+    }};
+}
+async function saveManual(data){
+  const saved=await post('/api/manual-intake',data);
+  $('month').value=$('focusMonth').value=saved.period;$('room').value=saved.room;
+  scopeName();buttons();
+  const messages={create:'已保存，待主办会计确认归属。',confirm:'归属已确认，仍需补交原件。',link:'已关联归档原件。',void:'已作废，办理记录仍保留。'};
+  status(saved.name+' · '+messages[data.action]);
+  try{await loadChecklist(saved.period);await reload()}
+  catch(e){status('记录已保存，台账刷新失败，请点击刷新。')}
+}
+function showManual(){
+  if(!ctx.manualEnabled)return;
+  const list=ManualIntake.ledger($('manualLedger'),manualEnv());
+  if(focusManual){
+    const card=$('manualLedger').querySelector('[data-manual-index="'+list.findIndex(x=>x.id===focusManual)+'"]');
+    focusManual='';
+    if(card){card.tabIndex=-1;card.scrollIntoView({block:'center'});card.focus({preventScroll:true})}
+    else status('记录已更新，请刷新核对。');
+  }
+}
 const choices = (pairs,selected='') => pairs.map(([k,v]) => '<option value="'+safe(k)+'"'+(k===selected?' selected':'')+'>'+safe(v)+'</option>').join('');
 let ctx, sdk, activeRoom='', unboundChat=false, rows=[], tab='全部', busy=false, failures=[], loading=0;
 async function api(url, opts) {
@@ -15,15 +57,18 @@ function why(error) {return error?.message||error?.errMsg||'请求未完成，�
 function buttons() {
   const ready=ctx?.canUpload && $('room').value && $('month').value && !busy;
   $('room').disabled=busy||!!activeRoom; $('month').disabled=busy;
-  $('local').disabled=!ready;
+  $('manualNew').disabled=busy; $('local').disabled=!ready;
   $('wecom').disabled=!ready||(!sdk&&!ctx?.demo)||unboundChat;
 }
 async function reload(onlyChanges=false) {
   const ticket=++loading;
-  const records=await api('/api/documents');
-  if(ticket===loading && (onlyChanges!==true || JSON.stringify(rows)!==JSON.stringify(records))){rows=records;render()}
+  const [records,notes]=await Promise.all([api('/api/documents'),ctx.manualEnabled?api('/api/manual-intake'):[]]);
+  if(ticket===loading && (onlyChanges!==true || JSON.stringify([rows,manualRows])!==JSON.stringify([records,notes]))){
+    rows=records;manualRows=notes;render();
+  }
 }
 function render(){
+  showManual();
   const scoped=rows.filter(r=>(!$('room').value||r.room===$('room').value) && r.period===$('month').value && inUnit(r));
   $('tabs').innerHTML=['全部','待确认','已归档','重复交接'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(t===tab)+'">'+t+' '+(t==='全部'?scoped:scoped.filter(r=>r.status===t)).length+'</button>').join('');
   const visible=scoped.filter(r=>tab==='全部'||r.status===tab);
@@ -86,7 +131,7 @@ $('details').onclick=action(async e=>{
 $('close').onclick=()=>$('detail').close();
 $('tabs').onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;render()}};
 $('room').onchange=()=>{buttons();render()};$('month').oninput=()=>{buttons();render()};
-$('refresh').onclick=action(reload);
+$('refresh').onclick=action(async()=>{await loadChecklist($('month').value);await reload()});
 $('failures').onclick=action(async e=>{
   if(busy||!e.target.hasAttribute('data-retry'))return;
   const f=failures.splice(Number(e.target.dataset.retry),1)[0];await importBatch([f.file],f.scope,true);
@@ -139,11 +184,12 @@ $('records').onclick=action(async e=>{
 });
 async function init(){
   ctx=await api('/api/context');$('employee').textContent=ctx.name+' · '+ctx.role;
+  if(ctx.manualEnabled)await enableManual();
   $('wecom').parentElement.hidden=!ctx.canUpload;
   $('collect').querySelector('h2').textContent=ctx.canUpload?'接收资料':'筛选资料';
   $('wecom').textContent=ctx.demo?'演练企微批量选件':'从企微会话批量选件';
-  $('deskIntro').textContent=ctx.canUpload?'按服务群、所属月份选件。多单位来件交主办会计逐份确认。':ctx.canReview?'核对原件、单位和应交项目。只收到部分材料时，先选“补充资料”，收齐后再对应清单。':'按服务群和月份查看原件及办理记录。';
-  $('oldLedger').hidden=!ctx.demo;
+  $('deskIntro').textContent=ctx.canUpload?'可先登记消息或纸质资料，也可直接上传文件。由主办会计核对归属。':ctx.canReview?'核对原件、单位和应交项目。只收到部分材料时，先选“补充资料”，收齐后再对应清单。':'按服务群和月份查看原件及办理记录。';
+  $('oldLedger').hidden=!ctx.demo||!!ctx.customerTrial;
   $('docChanges').hidden=!(ctx.canReview||ctx.canSupervise);
   if(!ctx.demo)document.querySelector('.sandbox').hidden=true;
   if(ctx.testSamples){
@@ -153,7 +199,7 @@ async function init(){
   $('room').innerHTML='<option value="">请选择服务群</option>'+choices(Object.entries(ctx.groups).map(([id,g])=>[id,g.name]));
   const d=new Date();$('month').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
   if(ctx.testSamples){activeRoom='qa-shared';$('room').value=activeRoom}
-  let tip=ctx.testSamples?'本机测试群仅可勾选本次两份虚构 PDF。':ctx.demo?'使用虚构文件演练企微选件，也可批量上传本机测试文件。':'手机企微支持从会话选件；电脑端可从本机批量上传。';
+  let tip=ctx.testSamples?'仅用虚构资料。原件演练可选商贸采购合同、咨询服务合同，手动录入无需上传。':ctx.demo?'使用虚构文件演练企微选件，也可批量上传本机测试文件。':'手机企微支持从会话选件；电脑端可从本机批量上传。';
   try{
     if (!ctx.testSamples && ctx.canUpload && (ctx.demo || /wxwork/i.test(navigator.userAgent) && /Android|iPhone|iPad/i.test(navigator.userAgent))) sdk=await registerPicker(ctx,post);
     if(sdk){
@@ -167,5 +213,10 @@ async function init(){
   }catch(e){tip+=' 企微入口提示：'+why(e)}
   $('hint').textContent=ctx.canUpload?tip:'同一服务群的待确认资料按群展示，归档后可按单位查看。';buttons();
   await startWorkspace();
+  if(location.hash==='#docs'&&sessionStorage.getItem('yf-enter-manual')){
+    sessionStorage.removeItem('yf-enter-manual');
+    if(ctx.manualEnabled&&ctx.canUpload)$('manualNew').click();
+    else status('请由辅助会计在新版共享台账手动录入资料。');
+  }
 }
 

@@ -41,7 +41,7 @@ async function showDemoPicker(){
   demoFiles.push(new File(['隔离样例，归属待核对。'],'未注明单位的附件.txt'));
   }
   $('details').innerHTML='<h2>演练会话选件</h2><p>'+safe(ctx.groups[$('room').value].name)+'</p>'+
-    demoFiles.map((f,i)=>'<label class="sample-line"><input type="checkbox" data-sample value="'+i+'"> '+safe(f.name)+'</label>').join('')+
+    demoFiles.map((f,i)=>'<label class="sample-line"><input type="checkbox" data-sample value="'+i+'"> '+safe(f.name)+safe(({'YF-QA-A-01.pdf':' · 青禾商贸采购合同','YF-QA-B-02.pdf':' · 青禾咨询服务合同'})[f.name]||'')+'</label>').join('')+
     '<p class="muted">所选虚构原件仅送入本机隔离台账。</p><button data-demo-import class="primary">导入所选文件</button>';
   $('detail').showModal();
 }
@@ -66,7 +66,8 @@ async function home(){
   const period=$('focusMonth').value;
   if(!period||!ctx||$('overview').hidden)return;
   const u=selectedUnit();
-  const tasks=await api('/api/tasks');
+  const [tasks,manual]=await Promise.all([api('/api/tasks'),ctx.manualEnabled?api('/api/manual-intake'):[]]);
+  const hand=manual.filter(x=>x.period===period&&inUnit(x)&&x.status!=='已作废');
   if(ticket!==homeRequest||$('overview').hidden)return;
   renderTasks(tasks,u);
   if(ctx.canApprove){
@@ -80,13 +81,19 @@ async function home(){
   }
   if(ctx.canSupervise){
     const data=await api('/api/overview?period='+period);
-    if(ticket!==homeRequest||!changedHome(period,u,data))return;
+    if(ticket!==homeRequest||!changedHome(period,u,[data,hand]))return;
     const units=data.units.filter(c=>!u||c.id===u);
     const items=units.flatMap(c=>c.items);
     const pending=Object.entries(data.pending).filter(([room])=>!u||ctx.groups[room].units.includes(u));
     $('metrics').innerHTML=metric('已有清单的单位',units.filter(c=>c.items.length).length+' / '+units.length)+metric('尚缺应交项目',items.filter(i=>!i.files.length).length)+metric('群内待确认文件',pending.reduce((n,[,v])=>n+v,0));
     $('homeBody').innerHTML=monthlyTable(units,period)+'<div class="board-tools"><h2>单位交接进度</h2><button id="newItem">添加应交项目</button></div>'+
       (pending.length?'<p class="muted">待确认按群单列 · '+pending.map(([room,n])=>safe(ctx.groups[room].name)+' '+n+' 份').join('、')+'</p>':'')+units.map(boardUnit).join('');
+    for(const c of units){
+      const box=[...$('homeBody').querySelectorAll('[data-company]')].find(x=>x.dataset.company===c.id);
+      const entries=hand.filter(x=>x.unit===c.id&&x.status==='待补原件');
+      if(box&&entries.length)box.insertAdjacentHTML('beforeend','<p class="manual-home check-missing">手填待补原件 · '+
+        entries.map(x=>safe([x.name,x.senderName+' 录入',x.reviewName+' 确认'].join(' / '))).join('、')+'</p>');
+    }
     attachMonthly($('homeBody'),units,period);
     $('newItem').onclick=itemDialog;
     for(const b of $('homeBody').querySelectorAll('[data-repeat]'))b.onclick=async()=>{
@@ -94,12 +101,18 @@ async function home(){
     };
   }else{
     const docs=await api('/api/documents');
-    if(ticket!==homeRequest||!changedHome(period,u,docs))return;
+    if(ticket!==homeRequest||!changedHome(period,u,[docs,hand]))return;
     const my=docs.filter(r=>r.period===period&&inUnit(r)&&(ctx.canReview||r.actor===ctx.employee));
     const pending=my.filter(r=>r.status==='待确认');
     $('metrics').innerHTML=metric(ctx.canReview?'待确认资料':'我已收件',ctx.canReview?pending.length:my.length)+metric(ctx.canReview?'我已确认归档':'待会计确认',ctx.canReview?my.filter(r=>r.confirmed_by===ctx.employee&&r.status==='已归档').length:pending.length)+metric(ctx.canReview?'重复交接':'已归档',my.filter(r=>r.status===(ctx.canReview?'重复交接':'已归档')).length);
     $('homeBody').innerHTML='<section><div class="board-head"><h2>'+(ctx.canReview?'等待归属确认':'我的收件记录')+'</h2><button class="primary" id="goDocs">'+(ctx.canReview?'办理归属确认':'进入收件')+'</button></div>'+docRows(ctx.canReview?pending:my)+'</section>';
     $('goDocs').onclick=()=>{$('month').value=period;tab=ctx.canReview?'待确认':'全部';location.hash='docs'};
+  }
+  if(hand.length){
+    const pending=hand.filter(x=>x.status==='待确认').length,missing=hand.filter(x=>x.status==='待补原件').length;
+    $('homeBody').insertAdjacentHTML('afterbegin','<section class="manual-home"><div class="board-head"><h2>手动录入 · '+hand.length+' 条</h2><button id="showHand">查看手填资料</button></div>'+
+      '<p>待确认 '+pending+'　待补原件 '+missing+'　已补原件 '+(hand.length-pending-missing)+'</p></section>');
+    $('showHand').onclick=()=>{$('month').value=period;$('room').value=activeRoom;buttons();location.hash='docs'};
   }
 }
 function itemDialog(){
@@ -142,7 +155,7 @@ async function navigate(){
   const invoices=page==='invoices'||Object.hasOwn(sections,page);
   const service=['monthly','billing','contracts','approvals','risks','flows','policy','seals','logs'].includes(page);
   const isHome=!invoices&&!service&&page!=='docs';
-  workspaceNav.mount(isHome?'home':page);filterRooms();scopeName();
+  workspaceNav.mount(isHome?'home':page);filterRooms();scopeName();buttons();
   $('overview').hidden=!isHome;$('intakePane').hidden=isHome||invoices||service;$('servicePane').hidden=!service;$('invoicePane').hidden=!invoices;
   if(service)return loadService();
   if(invoices){
@@ -171,13 +184,16 @@ async function startWorkspace(){
   };
   homeShortcuts();
   $('homeRole').textContent=ctx.role+' · '+(ctx.canApprove?'经营与审批':ctx.canSupervise?'单位交接进度':ctx.canReview?'资料核对与月报编制':'日常收件');
-  $('homeSummary').textContent=ctx.canApprove?'审批服务合同和费用调整，核对全公司收款与客户交付进度。':ctx.canSupervise?'核对每家单位的应交项目、缺件和实际办理人。':ctx.canReview?'核对来件归属，按单位编制月度财务成果报告，处理退回补齐事项。':'从企微选取本期资料，跟进主办会计的确认结果。';
+  $('homeSummary').textContent=ctx.canApprove?'审批服务合同和费用调整，核对全公司收款与客户交付进度。':ctx.canSupervise?'核对每家单位的应交项目、缺件和实际办理人。':ctx.canReview?'核对来件归属，按单位编制月度财务成果报告，处理退回补齐事项。':'手动登记收到的消息或上传原件，跟进主办会计的确认结果。';
   $('focusMonth').onchange=()=>home().catch(reportError);
   $('month').onchange=async()=>{try{scopeName();await loadChecklist($('month').value);render()}catch(err){reportError(err)}};
   await navigate();
   async function sync(){
-    if(document.hidden||busy||$('detail').open||document.activeElement?.closest('.confirm'))return;
-    try{if(!$('servicePane').hidden)await loadService();else if(!$('invoicePane').hidden)await loadJobPage();else if($('overview').hidden)await reload(true);else await home()}catch(err){reportError(err)}
+    if(document.hidden||busy||(ctx.manualEnabled&&ManualIntake.open())||$('detail').open||document.activeElement?.closest('.confirm'))return;
+    try{if(!$('servicePane').hidden)await loadService();else if(!$('invoicePane').hidden)await loadJobPage();else if($('overview').hidden){
+      const month=$('month').value,old=JSON.stringify(checklistByMonth.get(month));
+      await loadChecklist(month);await reload(old===JSON.stringify(checklistByMonth.get(month)));
+    }else await home()}catch(err){reportError(err)}
   }
   window.addEventListener('focus',sync);
   setInterval(sync,7000);

@@ -42,7 +42,7 @@ async function changeForm(kind,record,source){
 
 let taskSignature='', personalTasks=[], focusDocument='';
 function renderTasks(tasks,unit){
-  const relevant=tasks.filter(t=>!unit||t.unit===unit||t.target===unit||ctx.groups[t.room]?.units.includes(unit));
+  const relevant=tasks.filter(t=>!unit||t.unit===unit||t.target===unit||(!t.unit&&ctx.groups[t.room]?.units.includes(unit)));
   const signature=JSON.stringify(relevant);
   if(signature===taskSignature)return;
   taskSignature=signature;personalTasks=relevant;
@@ -54,6 +54,10 @@ $('taskBox').onclick=async e=>{
   const t=personalTasks[Number(b.dataset.task)];b.disabled=true;
   try{
     if(await operationTask(t))return;
+    if(t.kind==='manual'){
+      $('month').value=t.period;$('room').value=t.room;buttons();tab='全部';focusManual=t.key;
+      location.hash='docs';return;
+    }
     if(t.kind==='doc'){
       $('month').value=t.period;$('room').value=t.room;buttons();tab='待确认';focusDocument=t.key;
       location.hash='docs';return;
@@ -98,7 +102,7 @@ function monthlyActions(unit,period){
   const plan=unit.plan,stage=plan?.stage,actions=[];
   const missing=unit.items.filter(i=>!i.files.length).map(i=>i.label);
   if(plan?.owner===ctx.employee&&stage==='待办理')actions.push('提交复核');
-  if(plan?.owner===ctx.employee&&stage==='待交付'&&unit.files.length)actions.push('阶段性资料交接');
+  if(plan?.owner===ctx.employee&&stage==='待交付'&&(unit.files.length||ctx.manualEnabled))actions.push('阶段性资料交接');
   if(plan?.owner===ctx.employee&&stage==='待申报')actions.push('登记申报回执');
   if(ctx.canSupervise&&plan?.reviewer===ctx.employee&&stage==='待复核')actions.push('通过复核','退回');
   if(ctx.canSupervise&&(!plan||stage==='待办理'))actions.push('安排');
@@ -116,7 +120,7 @@ function monthlyActions(unit,period){
     if(a==='安排'||a==='改派')body=serviceSelect('owner','经办人',[['','请选择'],...Object.entries(unit.assignees)],plan?.owner)+
       serviceSelect('reviewer','复核人',[['','请选择'],...Object.entries(unit.reviewers)],plan?.reviewer)+serviceField('due','约定交付截止日','date',plan?.due);
     if(a==='阶段性资料交接'){
-      body=serviceSelect('reportDoc','本次单独交接的已归档原件',unit.files.map(d=>[d.id,d.name]))+
+      body=serviceSelect('reportDoc','本次交接资料',[...unit.files.map(d=>[d.id,d.name]),...(ctx.manualEnabled?[['manual','手动录入（纸质或未上传）']]:[])])+'<div id="deliverySource"></div>'+
         serviceField('recipient','实际接收人')+serviceField('sent','实际发送时间（北京时间）','datetime-local')+
         serviceField('evidence','发送凭据或消息位置')+serviceField('explanation','本次资料交接范围');
     }else if(a==='登记回访反馈'){
@@ -127,6 +131,13 @@ function monthlyActions(unit,period){
       body+=serviceField('proof',({'安排':'安排依据','改派':'改派原因','提交复核':'本月完成事项及待说明资料','通过复核':'复核结论','退回':'退回原因'})[a]);
     }
     $('phaseFields').innerHTML=body;
+    if(a==='阶段性资料交接'){
+      const field=form.elements.reportDoc;
+      const sync=()=>{$('deliverySource').innerHTML=field.value==='manual'?
+        '<p class="manual-tip">只登记阶段性交接，不冲减缺件，不替代月报审核和交付。</p>'+
+        serviceField('materialName','资料名称')+serviceField('materialPlace','原件位置或交接单编号'):''};
+      field.onchange=sync;sync();
+    }
   }
   form.elements.action.onchange=update;update();
 }

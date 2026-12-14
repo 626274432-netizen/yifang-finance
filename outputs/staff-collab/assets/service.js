@@ -66,13 +66,17 @@ function attachMonthly(el,units,period){
 let feeData, serviceSeq=0;
 function contractForm(existing){
   const prior=existing?.id?existing:null;
+  const supplement=prior?.flow.status==='待补拟签稿';
   const units=[['','请选择签约单位'],...Object.entries(ctx.units)];
   const core='<p><a target="_blank" rel="noopener" href="/api/fee-standard/image">查看一方统一收费标准原表</a></p>'+serviceSelect('unit','签约单位',units,selectedUnit())+serviceField('code','合同编号')+serviceField('scope','服务范围、双方权责及拟定依据')+
     serviceField('start','合同起算日','date')+serviceSelect('template','签约模板',selectOptions(['固定计费','标准计费']))+
     serviceField('zero','零申报月费（元）','number')+'<div id="rateFields"></div>'+
     serviceSelect('mode','结算方式',selectOptions(['按月后付','预存抵扣','包期预付']))+'<div id="settleFields"></div>';
-  const form=serviceDialog(prior?'修订并重提合同':'拟定服务合同','',core+sandboxSample()+(prior?serviceField('proof','修订说明'):'')+draftFileField,'提交总经理审批',data=>
-    submitDraft(prior?'/api/contract-resubmit':'/api/fee-contract',prior?{...data,contract:prior.id,unit:prior.unit}:data));
+  const header=supplement?'<p class="ownership-warning">'+safe(prior.flow.events.at(-1).proof)+'</p><p>请对照拟签稿核对下方要点，补传文件后提交审批。</p>':'';
+  const form=serviceDialog(supplement?'补传拟签稿':prior?'修订并重提合同':'拟定服务合同',header,contractMode(false,supplement)+core+
+    (prior&&!supplement?serviceField('proof','修订说明'):'')+draftFileField(supplement),'提交总经理审批',data=>
+    submitDraft(prior?'/api/contract-resubmit':'/api/fee-contract',prior?{...data,contract:prior.id,version:prior.flow.events.at(-1).id,unit:prior.unit}:data));
+  bindContractMode(form,false);
   function rate(){
     $('rateFields').innerHTML=form.elements.template.value==='固定计费'?serviceField('active','有业务月费（元）','number'):
       serviceSelect('category','附件 1 客户类别',selectOptions(feeData.categories))+
@@ -248,7 +252,7 @@ async function loadService(force=false){
   if(section==='#approvals')$('serviceTitle').textContent='协同与审批';
   if(controlPages[section]){
     $('serviceTitle').textContent=controlPages[section];$('newContract').hidden=true;$('servicePeriodLabel').hidden=true;
-    const legacy=$('legacyService');legacy.hidden=!ctx.demo||section==='#seals';legacy.href='/suite/suite.html'+section;legacy.textContent='查看单机演练记录';
+    const legacy=$('legacyService');legacy.hidden=!ctx.demo||!!ctx.customerTrial||section==='#seals';legacy.href='/suite/suite.html'+section;legacy.textContent='查看单机演练记录';
     const scope=JSON.stringify([section,selectedUnit()]);
     if(scope!==serviceScope){serviceScope=scope;serviceSignature='';auditPage=1;$('serviceBody').replaceChildren()}
     const endpoints={'#logs':'/api/history?page='+auditPage+'&unit='+encodeURIComponent(selectedUnit()||''),'#policy':'/api/policy','#seals':'/api/seals'};
@@ -264,7 +268,7 @@ async function loadService(force=false){
   }
   $('newContract').hidden=monthly||section==='#approvals'||!(ctx.canReview||ctx.canUpload)||!feeData;
   $('servicePeriodLabel').hidden=!monthly;
-  const legacy=$('legacyService');legacy.hidden=!ctx.demo||monthly;
+  const legacy=$('legacyService');legacy.hidden=!ctx.demo||!!ctx.customerTrial||monthly;
   const older={'#contracts':['clients','查看原单机客户档案'],'#approvals':['office','查看原单机审批记录'],'#monthly':['months','打开单机月度演练'],'#billing':['fees','打开单机收费演练']}[section];
   if(older){legacy.href='/suite/suite.html#'+older[0];legacy.textContent=older[1]}
   const data=await api(monthly?'/api/month-service?period='+encodeURIComponent(period):'/api/fee-ledger');

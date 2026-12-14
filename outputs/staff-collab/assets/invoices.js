@@ -24,7 +24,7 @@ async function loadInvoices(){
   const scoped=rows.filter(r=>!selectedUnit()||selectedUnit()===r.unit);
   $('invoiceList').innerHTML=scoped.map(r=>'<article class="card"><div class="file-head"><strong>'+
     safe(ctx.units[r.unit])+' · '+safe(r.buyer)+'</strong><span class="label">'+safe(r.status)+'</span></div><p>'+
-    safe(ctx.groups[r.room].name)+' · 主管 '+safe(r.ownerName)+' · ¥'+(r.amount/100).toFixed(2)+'</p><button data-invoice-id="'+
+    safe(ctx.groups[r.room].name)+' · 办理会计 '+safe(r.ownerName)+' · ¥'+(r.amount/100).toFixed(2)+'</p><button data-invoice-id="'+
     safe(r.id)+'">查看工单</button></article>').join('')||'<p class="empty">当前范围暂无开票委托。</p>';
   $('invoiceNew').hidden=!(ctx.canUpload||ctx.canReview);
   $('otherJobs').hidden=true;
@@ -74,7 +74,7 @@ function viewInvoice(id){
     if(a==='补回')return ctx.canUpload;
     return ctx.canUpload||ctx.canReview;
   });
-  const summary='<p>'+safe(ctx.units[r.unit])+' · '+safe(r.status)+' · 主管 '+safe(r.ownerName)+'</p><p>购买方 '+safe(r.buyer)+
+  const summary='<p>'+safe(ctx.units[r.unit])+' · '+safe(r.status)+' · 办理会计 '+safe(r.ownerName)+'</p><p>购买方 '+safe(r.buyer)+
     ' · ¥'+(r.amount/100).toFixed(2)+'</p><p>'+safe(r.description)+'</p>'+
     (r.number?'<p>已开票号 '+safe(r.number)+' · 原件 '+safe(r.original)+'</p>':'')+
     '<h3>办理记录</h3>'+r.events.map(e=>'<p>'+safe(stamp(e.at))+' · '+safe(e.name)+' · '+safe(e.action)+'<br>'+safe(e.note)+'</p>').join('');
